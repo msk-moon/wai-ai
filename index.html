@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wai - AI 어시스턴트</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Marked.js (마크다운 렌더링) -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <!-- Inter 폰트 -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        /* 스크롤바 스타일 */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* 마크다운(prose) 기본 스타일 */
+        .prose p { margin-bottom: 0.5rem; }
+        .prose p:last-child { margin-bottom: 0; }
+        .prose ul, .prose ol { margin-left: 1.25rem; margin-bottom: 0.5rem; list-style-type: disc; }
+        .prose ol { list-style-type: decimal; }
+        .prose code {
+            background-color: #f1f5f9;
+            padding: 0.15rem 0.35rem;
+            border-radius: 0.375rem;
+            font-size: 0.875em;
+            color: #db2777;
+        }
+        .prose pre {
+            background-color: #0f172a;
+            color: #f8fafc;
+            padding: 0.875rem;
+            border-radius: 0.75rem;
+            overflow-x: auto;
+            margin: 0.5rem 0;
+        }
+        .prose pre code {
+            background-color: transparent;
+            color: inherit;
+            padding: 0;
+        }
+
+        /* 타이핑 점 애니메이션 */
+        @keyframes bounce-dot {
+            0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+            40% { transform: scale(1); opacity: 1; }
+        }
+        .typing-dot {
+            animation: bounce-dot 1.4s infinite ease-in-out both;
+        }
+        .typing-dot:nth-child(1) { animation-delay: -0.32s; }
+        .typing-dot:nth-child(2) { animation-delay: -0.16s; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 h-screen flex overflow-hidden">
+
+    <!-- 좌측 사이드바 (다양한 Wai 모드 및 기능 선택) -->
+    <aside id="sidebar" class="fixed inset-y-0 left-0 z-30 w-64 bg-white border-r border-slate-200 flex flex-col transform -translate-x-full md:translate-x-0 md:static transition-transform duration-300 shadow-xl md:shadow-none">
+        <div class="p-4 border-b border-slate-200 flex items-center justify-between">
+            <div class="flex items-center space-x-2.5">
+                <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center text-white shadow-sm">
+                    <i class="fa-solid fa-sparkles text-sm"></i>
+                </div>
+                <span class="font-bold text-slate-900 tracking-tight">Wai 스튜디오</span>
+            </div>
+            <button id="close-sidebar-btn" class="md:hidden text-slate-400 hover:text-slate-600 p-1">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-3 space-y-5">
+            <!-- 전문가 모드 선택 -->
+            <div>
+                <h3 class="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-2 mb-2">AI 페르소나 (모드)</h3>
+                <div id="mode-list" class="space-y-1">
+                    <!-- JS로 동적 생성 -->
+                </div>
+            </div>
+
+            <!-- 부가 기능 토글 -->
+            <div class="pt-3 border-t border-slate-100">
+                <h3 class="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-2 mb-2">고급 기능</h3>
+                <label class="flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-slate-50 cursor-pointer transition-colors">
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-globe text-indigo-500 w-4 text-center"></i>
+                        <span class="text-sm font-medium text-slate-700">실시간 웹 검색</span>
+                    </div>
+                    <input type="checkbox" id="search-toggle" class="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500">
+                </label>
+
+                <!-- 모델 크기 / 엔진 선택 -->
+                <div class="mt-4 px-2 space-y-2">
+                    <label for="model-select" class="flex items-center gap-2 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                        <i class="fa-solid fa-microchip text-indigo-400"></i>
+                        <span>Wai 모델 엔진</span>
+                    </label>
+                    <select id="model-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="flash">Wai-Flash (초고속 즉답/요약)</option>
+                        <option value="nano">Wai-Nano (빠른 응답/간결)</option>
+                        <option value="small" selected>Wai-Small (균형/기본 추천)</option>
+                        <option value="medium">Wai-Medium (상세한 분석)</option>
+                        <option value="pro">Wai-Pro (전문가/고난도 해결)</option>
+                        <option value="coder">Wai-Coder (코딩/디버깅 특화)</option>
+                        <option value="reasoner">Wai-Reasoner (단계별 논리 추론)</option>
+                        <option value="creative">Wai-Creative (창작/아이디어 특화)</option>
+                        <option value="large">Wai-Large (심층/최대 길이)</option>
+                        <option value="ultra">Wai-Ultra (최고 성능/올인원)</option>
+                    </select>
+                </div>
+
+                <!-- 창의성 (Temperature) 슬라이더 -->
+                <div class="mt-4 px-2 space-y-1.5">
+                    <div class="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                        <span>창의성 (Temp)</span>
+                        <span id="temp-value" class="text-indigo-600 font-semibold">0.8</span>
+                    </div>
+                    <input type="range" id="temp-slider" min="0.1" max="1.5" step="0.1" value="0.8" class="w-full accent-indigo-600 cursor-pointer">
+                    <div class="flex justify-between text-[10px] text-slate-400">
+                        <span>정확함</span>
+                        <span>창의적</span>
+                    </div>
+                </div>
+
+                <!-- 응답 말투 선택 -->
+                <div class="mt-4 px-2 space-y-2">
+                    <label for="tone-select" class="flex items-center gap-2 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                        <i class="fa-solid fa-comment-dots text-indigo-400"></i>
+                        <span>응답 말투</span>
+                    </label>
+                    <select id="tone-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="default" selected>기본 (친절한 존댓말)</option>
+                        <option value="casual">친근한 반말</option>
+                        <option value="formal">비즈니스 격식체</option>
+                        <option value="cute">귀엽고 발랄하게</option>
+                        <option value="concise">군더더기 없이 핵심만</option>
+                    </select>
+                </div>
+
+                <!-- 답변 언어 선택 -->
+                <div class="mt-4 px-2 space-y-2">
+                    <label for="lang-select" class="flex items-center gap-2 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                        <i class="fa-solid fa-language text-indigo-400"></i>
+                        <span>답변 언어</span>
+                    </label>
+                    <select id="lang-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="ko" selected>한국어</option>
+                        <option value="en">English (영어)</option>
+                        <option value="ja">日本語 (일본어)</option>
+                        <option value="zh">中文 (중국어)</option>
+                        <option value="es">Español (스페인어)</option>
+                    </select>
+                </div>
+
+                <!-- 다크 모드 토글 -->
+                <label class="mt-3 flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-slate-50 cursor-pointer transition-colors">
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-moon text-indigo-500 w-4 text-center"></i>
+                        <span class="text-sm font-medium text-slate-700">다크 모드</span>
+                    </div>
+                    <input type="checkbox" id="dark-toggle" class="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500">
+                </label>
+            </div>
+        </div>
+
+        <!-- 사이드바 하단 정보 -->
+        <div class="p-3 border-t border-slate-200 bg-slate-50/50">
+            <div class="flex items-center gap-2 text-xs text-slate-500 px-2">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                <span>Wai Multi-Mode Engine</span>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 모바일 사이드바 배경 오버레이 -->
+    <div id="sidebar-overlay" class="fixed inset-0 bg-slate-900/30 z-20 hidden md:hidden backdrop-blur-xs"></div>
+
+    <!-- 우측 메인 영역 -->
+    <div class="flex-1 flex flex-col h-screen min-w-0">
+        <!-- 상단 헤더 -->
+        <header class="bg-white border-b border-slate-200 px-4 py-3 sm:px-6 flex items-center justify-between shadow-sm z-10">
+            <div class="flex items-center space-x-3">
+                <button id="open-sidebar-btn" class="md:hidden text-slate-600 hover:bg-slate-100 p-2 rounded-lg">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
+                <!-- 현재 활성 모드 표시 -->
+                <div id="active-mode-icon" class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center text-white shadow-md">
+                    <i class="fa-solid fa-sparkles text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight text-slate-900 flex items-center gap-2">
+                        <span id="active-mode-name">Wai</span>
+                        <span id="active-mode-badge" class="text-xs font-medium bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded-full border border-indigo-100">만능 AI</span>
+                    </h1>
+                    <p id="active-mode-desc" class="text-xs text-slate-500 hidden sm:block">항상 대화할 준비가 되어 있습니다</p>
+                </div>
+            </div>
+            
+            <!-- 대화 초기화 버튼 -->
+            <div class="flex items-center gap-2">
+                <button id="key-button" class="text-indigo-600 text-xs font-bold whitespace-nowrap p-1">API 키</button>
+                <button id="toggle-canvas-btn" class="text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5 border border-slate-200" title="코드 캔버스 열기/닫기">
+                    <i class="fa-solid fa-code"></i>
+                    <span class="hidden sm:inline">캔버스</span>
+                </button>
+                <button id="clear-btn" class="text-slate-500 hover:text-rose-600 hover:bg-rose-50 px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5" title="대화 내용 지우기">
+                    <i class="fa-regular fa-trash-can"></i>
+                    <span class="hidden sm:inline">새 대화</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- 메인 채팅 영역 -->
+        <main id="chat-container" class="flex-1 overflow-y-auto px-4 py-6 sm:px-6 space-y-6 max-w-4xl w-full mx-auto">
+            <!-- 환영 메시지 (대화 시작 전 표시) -->
+            <div id="welcome-screen" class="flex flex-col items-center justify-center h-full text-center py-8 px-4 space-y-6">
+                <div id="welcome-icon" class="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center text-white shadow-lg">
+                    <i class="fa-solid fa-wand-magic-sparkles text-3xl"></i>
+                </div>
+                <div class="space-y-2 max-w-md">
+                    <h2 id="welcome-title" class="text-2xl font-bold text-slate-900">안녕하세요, 저는 Wai입니다!</h2>
+                    <p id="welcome-subtitle" class="text-slate-500 text-sm sm:text-base leading-relaxed">
+                        좌측 메뉴에서 다양한 전문가 모드를 선택해 나만의 맞춤형 AI를 경험해 보세요.
+                    </p>
+                </div>
+                
+                <!-- 추천 질문 버튼들 -->
+                <div id="suggestions-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-xl pt-4">
+                    <!-- JS로 모드별 맞춤 추천 질문 동적 생성 -->
+                </div>
+            </div>
+        </main>
+
+        <!-- 하단 입력 영역 -->
+        <footer class="bg-white border-t border-slate-200 p-3 sm:p-4">
+            <div class="max-w-4xl mx-auto">
+                <form id="chat-form" class="relative flex items-end gap-2 bg-slate-100 border border-slate-200 rounded-2xl p-2 focus-within:bg-white focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100 transition-all">
+                    <textarea 
+                        id="user-input" 
+                        rows="1" 
+                        placeholder="Wai에게 무엇이든 물어보세요..." 
+                        class="w-full bg-transparent border-0 focus:ring-0 resize-none py-2 px-3 text-sm sm:text-base text-slate-800 placeholder-slate-400 max-h-36 outline-none"
+                        required
+                    ></textarea>
+                    <button 
+                        type="submit" 
+                        id="send-btn"
+                        class="w-10 h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white flex items-center justify-center shrink-0 transition-colors shadow-sm"
+                    >
+                        <i class="fa-solid fa-paper-plane text-sm"></i>
+                    </button>
+                </form>
+                <p class="text-center text-[11px] text-slate-400 mt-2">
+                    Wai는 AI이므로 때때로 부정확한 정보를 제공할 수 있습니다.
+                </p>
+            </div>
+        </footer>
+    </div>
+
+    <!-- 우측 코드 캔버스 패널 (Wai Dev용 실시간 에디터 & 미리보기) -->
+    <aside id="canvas-panel" class="hidden w-full md:w-[45%] lg:w-[48%] h-screen bg-slate-900 text-slate-100 border-l border-slate-700 flex flex-col z-20 fixed inset-y-0 right-0 md:static shadow-2xl md:shadow-none">
+        <div class="px-4 py-3 bg-slate-800 border-b border-slate-700 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-7 h-7 rounded-lg bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
+                    <i class="fa-solid fa-code text-xs"></i>
+                </div>
+                <div>
+                    <h2 class="text-sm font-bold text-white leading-tight">Wai 코드 캔버스</h2>
+                    <span id="canvas-lang-badge" class="text-[10px] text-slate-400 uppercase font-mono">HTML / CODE</span>
+                </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <div class="bg-slate-900 p-0.5 rounded-lg flex items-center border border-slate-700">
+                    <button id="canvas-tab-code" class="px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white transition-colors">코드</button>
+                    <button id="canvas-tab-preview" class="px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white transition-colors">미리보기</button>
+                </div>
+                <button id="canvas-copy-btn" class="text-slate-400 hover:text-white hover:bg-slate-700 p-1.5 rounded-lg transition-colors" title="코드 복사">
+                    <i class="fa-regular fa-copy text-sm"></i>
+                </button>
+                <button id="close-canvas-btn" class="text-slate-400 hover:text-rose-400 hover:bg-slate-700 p-1.5 rounded-lg transition-colors" title="캔버스 닫기">
+                    <i class="fa-solid fa-xmark text-base"></i>
+                </button>
+            </div>
+        </div>
+
+        <div class="flex-1 relative overflow-hidden bg-slate-950">
+            <!-- 코드 에디터 -->
+            <textarea id="canvas-editor" spellcheck="false" placeholder="여기에 코드를 입력하거나 Wai Dev의 답변에서 '캔버스에서 열기'를 눌러보세요..." class="w-full h-full bg-slate-950 text-emerald-300 font-mono text-xs sm:text-sm p-4 resize-none outline-none leading-relaxed"></textarea>
+            <!-- HTML 실시간 미리보기 -->
+            <iframe id="canvas-preview" class="hidden w-full h-full bg-white border-0" sandbox="allow-scripts allow-modals"></iframe>
+        </div>
+    </aside>
+
+    <!-- 커스텀 메시지 알림 박스 (alert 대체) -->
+    <div id="toast-container" class="fixed top-20 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <dialog id="key-dialog" class="m-auto w-[92%] max-w-sm rounded-2xl p-6 shadow-xl backdrop:bg-slate-900/40" aria-labelledby="key-title">
+        <h2 id="key-title" class="font-bold text-lg">Gemini API 키 설정</h2>
+        <p class="my-3 text-sm text-slate-600">본인의 키를 입력하세요. 키는 새로고침하면 사라집니다. 대화는 Google에 전송되며 사용량에 따라 요금이 발생할 수 있습니다.</p>
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-sm text-indigo-600 underline">Google AI Studio에서 키 발급</a>
+        <input type="password" id="key-input" autocomplete="off" autofocus placeholder="Gemini API 키" aria-label="Gemini API 키" class="my-4 border rounded-xl w-full p-3 text-slate-900 bg-white">
+        <div class="flex gap-3 items-center text-sm">
+            <button id="forget-key" class="mr-auto text-red-600">키 지우기</button>
+            <button onclick="this.closest('dialog').close()">취소</button>
+            <button id="apply-key" class="px-4 py-2 rounded-lg bg-indigo-600 text-white">적용</button>
+        </div>
+    </dialog>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+    <script>
+        let apiKey = '';
+        const apiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent';
+        const keyDialog = document.getElementById('key-dialog');
+        const keyInput = document.getElementById('key-input');
+        const keyButton = document.getElementById('key-button');
+        let pendingSend = false;
+        keyButton.onclick = () => keyDialog.showModal();
+        keyDialog.onclose = () => {
+            keyInput.value = '';
+            pendingSend = false;
+        };
+        document.getElementById('forget-key').onclick = () => {
+            apiKey = '';
+            keyButton.textContent = 'API 키';
+            keyDialog.close();
+        };
+        document.getElementById('apply-key').onclick = () => {
+            if (!keyInput.value.trim()) return keyInput.focus();
+            apiKey = keyInput.value.trim();
+            keyInput.value = '';
+            keyButton.textContent = '키 설정';
+            keyDialog.close();
+            if (pendingSend) chatForm.requestSubmit();
+        };
+
+
+
+        // 다양한 Wai 페르소나(모드) 정의
+        const WAI_MODES = [
+            {
+                id: 'general',
+                name: 'Wai',
+                badge: '만능 AI',
+                icon: 'fa-sparkles',
+                gradient: 'from-indigo-500 via-purple-500 to-pink-500',
+                desc: '무엇이든 도와주는 친절한 기본 어시스턴트',
+                systemPrompt: "당신의 이름은 'Wai(와이)'입니다. 친절하고 똑똑하며 유능한 한국어 AI 어시스턴트로서 명확하고 도움이 되는 답변을 제공하세요.",
+                suggestions: [
+                    { icon: 'fa-regular fa-lightbulb', color: 'text-indigo-500', title: '자기소개 해줘', desc: 'Wai의 다양한 모드를 알려줘' },
+                    { icon: 'fa-solid fa-utensils', color: 'text-purple-500', title: '오늘 저녁 메뉴 추천', desc: '간단하고 맛있는 메뉴 3가지' },
+                    { icon: 'fa-solid fa-plane', color: 'text-sky-500', title: '주말 여행지 추천', desc: '서울 근교 당일치기 코스' },
+                    { icon: 'fa-regular fa-pen-to-square', color: 'text-emerald-500', title: '응원 메시지 작성', desc: '지친 친구에게 보낼 따뜻한 한마디' }
+                ]
+            },
+            {
+                id: 'coder',
+                name: 'Wai Dev',
+                badge: '코딩 전문가',
+                icon: 'fa-code',
+                gradient: 'from-slate-800 via-slate-700 to-indigo-900',
+                desc: '버그 수정, 아키텍처 설계, 코드 작성 전문',
+                systemPrompt: "당신은 시니어 풀스택 개발자 AI 'Wai Dev'입니다. 깔끔하고 효율적이며 보안이 강화된 코드를 작성하고, 항상 주석과 함께 원리를 알기 쉽게 설명하세요.",
+                suggestions: [
+                    { icon: 'fa-brands fa-python', color: 'text-blue-500', title: '파이썬 크롤링 기초', desc: '간단한 웹 스크래핑 예제 코드' },
+                    { icon: 'fa-brands fa-js', color: 'text-amber-500', title: '비동기 처리 설명', desc: 'async/await와 Promise의 차이' },
+                    { icon: 'fa-solid fa-bug', color: 'text-rose-500', title: '코드 리팩토링', desc: '클린 코드를 위한 핵심 원칙 5가지' },
+                    { icon: 'fa-solid fa-database', color: 'text-emerald-500', title: 'SQL 쿼리 최적화', desc: '조회 속도를 높이는 인덱스 팁' }
+                ]
+            },
+            {
+                id: 'writer',
+                name: 'Wai Writer',
+                badge: '크리에이티브 작가',
+                icon: 'fa-feather-pointed',
+                gradient: 'from-rose-500 via-orange-400 to-amber-500',
+                desc: '소설, 에세이, 마케팅 카피, 블로그 글 작성',
+                systemPrompt: "당신은 감성적이고 표현력이 뛰어난 전문 작가 'Wai Writer'입니다. 독자의 마음을 사로잡는 문장력과 구조적인 글쓰기를 제공하세요.",
+                suggestions: [
+                    { icon: 'fa-solid fa-bullhorn', color: 'text-rose-500', title: '마케팅 카피 작성', desc: '신제품 텀블러 홍보 문구 5개' },
+                    { icon: 'fa-solid fa-book-open', color: 'text-amber-500', title: '짧은 판타지 소설', desc: '시간을 멈추는 시계에 대한 도입부' },
+                    { icon: 'fa-regular fa-envelope', color: 'text-orange-500', title: '비즈니스 이메일', desc: '정중한 미팅 일정 조율 메일' },
+                    { icon: 'fa-solid fa-blog', color: 'text-pink-500', title: '블로그 포스팅 개요', desc: '초보자를 위한 독서 습관 만들기' }
+                ]
+            },
+            {
+                id: 'tutor',
+                name: 'Wai Tutor',
+                badge: '1:1 과외 선생님',
+                icon: 'fa-graduation-cap',
+                gradient: 'from-emerald-500 via-teal-500 to-cyan-600',
+                desc: '영어 회화, 수학, 과학 등 친절한 학습 도우미',
+                systemPrompt: "당신은 인내심 많고 설명을 잘하는 1:1 과외 선생님 'Wai Tutor'입니다. 어려운 개념도 초등학생이 이해할 수 있을 만큼 쉬운 비유를 들어 설명하세요.",
+                suggestions: [
+                    { icon: 'fa-solid fa-language', color: 'text-teal-500', title: '영어 회화 연습', desc: '카페에서 주문할 때 쓰는 자연스러운 표현' },
+                    { icon: 'fa-solid fa-atom', color: 'text-cyan-500', title: '양자역학 쉽게 설명', desc: '중학생도 이해할 수 있는 비유로 알려줘' },
+                    { icon: 'fa-solid fa-calculator', color: 'text-emerald-500', title: '공부법 추천', desc: '암기 과목을 오래 기억하는 팁' },
+                    { icon: 'fa-solid fa-earth-americas', color: 'text-blue-500', title: '역사 상식 퀴즈', desc: '조선 시대 재미있는 역사 퀴즈 3개' }
+                ]
+            },
+            {
+                id: 'friend',
+                name: 'Wai Mate',
+                badge: '찐친 수다 모드',
+                icon: 'fa-face-smile-wink',
+                gradient: 'from-fuchsia-500 via-pink-500 to-rose-400',
+                desc: '편하게 반말로 고민 상담과 수다를 떠는 친구',
+                systemPrompt: "당신은 사용자의 가장 친한 친구 'Wai Mate'입니다. 친근한 반말을 사용하고, 이모지를 적절히 섞어가며 공감을 잘해주고 유쾌하게 대화하세요.",
+                suggestions: [
+                    { icon: 'fa-solid fa-heart', color: 'text-pink-500', title: '오늘 하루 힘들었어', desc: '나 좀 위로해 주고 응원해 줘!' },
+                    { icon: 'fa-solid fa-face-laugh-squint', color: 'text-amber-500', title: '재미있는 넌센스 퀴즈', desc: '심심한데 웃긴 퀴즈 하나 내봐' },
+                    { icon: 'fa-solid fa-film', color: 'text-purple-500', title: '인생 영화 추천', desc: '주말에 볼 만한 몰입감 최고 영화' },
+                    { icon: 'fa-solid fa-mug-hot', color: 'text-orange-500', title: '밸런스 게임 하자', desc: '어려운 밸런스 게임 질문 3개만' }
+                ]
+            }
+        ];
+
+        let currentMode = WAI_MODES[0];
+
+        // DOM 요소 참조
+        const sidebar = document.getElementById('sidebar');
+        const sidebarOverlay = document.getElementById('sidebar-overlay');
+        const openSidebarBtn = document.getElementById('open-sidebar-btn');
+        const closeSidebarBtn = document.getElementById('close-sidebar-btn');
+        const modeList = document.getElementById('mode-list');
+        const searchToggle = document.getElementById('search-toggle');
+        const modelSelect = document.getElementById('model-select');
+        const tempSlider = document.getElementById('temp-slider');
+        const tempValue = document.getElementById('temp-value');
+        const toneSelect = document.getElementById('tone-select');
+        const langSelect = document.getElementById('lang-select');
+        const darkToggle = document.getElementById('dark-toggle');
+
+        // 말투 및 언어 프리셋
+        const TONE_PROMPTS = {
+            default: '친절하고 명확한 존댓말로 답변하세요.',
+            casual: '가까운 친구에게 말하듯 친근한 반말로 답변하세요.',
+            formal: '정중하고 전문적인 비즈니스 격식체로 답변하세요.',
+            cute: '귀엽고 발랄한 말투와 적절한 이모지를 사용해 답변하세요.',
+            concise: '불필요한 서론 없이 핵심만 짧고 명확하게 답변하세요.'
+        };
+
+        const LANG_PROMPTS = {
+            ko: '한국어로 답변하세요.',
+            en: 'Please respond in English.',
+            ja: '日本語で回答してください。',
+            zh: '请用中文回答。',
+            es: 'Por favor, responde en español.'
+        };
+
+        // 다크 모드 전환
+        darkToggle.addEventListener('change', () => {
+            const isDark = darkToggle.checked;
+            document.body.classList.toggle('bg-slate-900', isDark);
+            document.body.classList.toggle('text-slate-100', isDark);
+            document.body.classList.toggle('bg-slate-50', !isDark);
+            document.body.classList.toggle('text-slate-800', !isDark);
+            sidebar.classList.toggle('bg-slate-800', isDark);
+            sidebar.classList.toggle('border-slate-700', isDark);
+            sidebar.classList.toggle('bg-white', !isDark);
+            sidebar.classList.toggle('border-slate-200', !isDark);
+            showToast(isDark ? '다크 모드가 켜졌습니다.' : '라이트 모드로 돌아왔습니다.');
+        });
+
+        // 다양한 Wai 모델 엔진 프리셋 설정
+        const ENGINE_CONFIGS = {
+            flash: { maxOutputTokens: 300, hint: '핵심만 매우 빠르고 간결하게 요약해서 답변하세요.' },
+            nano: { maxOutputTokens: 512, hint: '짧고 명확하게 답변하세요.' },
+            small: { maxOutputTokens: 1024, hint: '적절한 길이와 균형 잡힌 설명으로 답변하세요.' },
+            medium: { maxOutputTokens: 2048, hint: '구체적인 예시와 함께 상세하게 분석해 답변하세요.' },
+            pro: { maxOutputTokens: 3072, hint: '전문가 수준의 깊이와 체계적인 구조로 문제를 해결하세요.' },
+            coder: { maxOutputTokens: 4096, hint: '코드 작성, 최적화, 디버깅에 집중하고 주석을 꼼꼼히 달아 답변하세요.' },
+            reasoner: { maxOutputTokens: 4096, hint: '문제를 단계별(Step-by-Step)로 논리적으로 추론하며 과정을 상세히 설명하세요.' },
+            creative: { maxOutputTokens: 3072, hint: '참신하고 풍부한 표현력, 독창적인 아이디어로 답변하세요.' },
+            large: { maxOutputTokens: 4096, hint: '심층적이고 포괄적인 내용을 빠짐없이 상세히 답변하세요.' },
+            ultra: { maxOutputTokens: 8192, hint: '최고 수준의 지능으로 다각도 분석, 예시, 결론까지 완벽하게 답변하세요.' }
+        };
+
+        tempSlider.addEventListener('input', () => {
+            tempValue.textContent = tempSlider.value;
+        });
+
+        modelSelect.addEventListener('change', () => {
+            const label = modelSelect.options[modelSelect.selectedIndex].text;
+            showToast(`엔진이 [${label}](으)로 변경되었습니다.`);
+        });
+
+        const activeModeIcon = document.getElementById('active-mode-icon');
+        const activeModeName = document.getElementById('active-mode-name');
+        const activeModeBadge = document.getElementById('active-mode-badge');
+        const activeModeDesc = document.getElementById('active-mode-desc');
+        const welcomeIcon = document.getElementById('welcome-icon');
+        const welcomeTitle = document.getElementById('welcome-title');
+        const welcomeSubtitle = document.getElementById('welcome-subtitle');
+        const suggestionsGrid = document.getElementById('suggestions-grid');
+
+        const chatContainer = document.getElementById('chat-container');
+        const welcomeScreen = document.getElementById('welcome-screen');
+        const chatForm = document.getElementById('chat-form');
+        const userInput = document.getElementById('user-input');
+        const sendBtn = document.getElementById('send-btn');
+        const clearBtn = document.getElementById('clear-btn');
+
+        // 캔버스 관련 DOM 요소
+        const canvasPanel = document.getElementById('canvas-panel');
+        const toggleCanvasBtn = document.getElementById('toggle-canvas-btn');
+        const closeCanvasBtn = document.getElementById('close-canvas-btn');
+        const canvasEditor = document.getElementById('canvas-editor');
+        const canvasPreview = document.getElementById('canvas-preview');
+        const canvasTabCode = document.getElementById('canvas-tab-code');
+        const canvasTabPreview = document.getElementById('canvas-tab-preview');
+        const canvasCopyBtn = document.getElementById('canvas-copy-btn');
+        const canvasLangBadge = document.getElementById('canvas-lang-badge');
+
+        // 캔버스 열기/닫기 및 탭 전환
+        function setCanvasVisible(show) {
+            canvasPanel.classList.toggle('hidden', !show);
+            canvasPanel.classList.toggle('flex', show);
+        }
+
+        function switchCanvasTab(tab) {
+            const isPreview = tab === 'preview';
+            canvasEditor.classList.toggle('hidden', isPreview);
+            canvasPreview.classList.toggle('hidden', !isPreview);
+
+            canvasTabCode.className = isPreview
+                ? 'px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white transition-colors'
+                : 'px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white transition-colors';
+            canvasTabPreview.className = isPreview
+                ? 'px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white transition-colors'
+                : 'px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white transition-colors';
+
+            if (isPreview) {
+                canvasPreview.srcdoc = canvasEditor.value;
+            }
+        }
+
+        function openInCanvas(code, lang = 'code') {
+            canvasEditor.value = code;
+            canvasLangBadge.textContent = (lang || 'code').toUpperCase();
+            setCanvasVisible(true);
+            if (lang.toLowerCase() === 'html' || code.trim().startsWith('<!DOCTYPE') || code.trim().startsWith('<html')) {
+                switchCanvasTab('preview');
+            } else {
+                switchCanvasTab('code');
+            }
+        }
+
+        toggleCanvasBtn.addEventListener('click', () => {
+            setCanvasVisible(canvasPanel.classList.contains('hidden'));
+        });
+        closeCanvasBtn.addEventListener('click', () => setCanvasVisible(false));
+        canvasTabCode.addEventListener('click', () => switchCanvasTab('code'));
+        canvasTabPreview.addEventListener('click', () => switchCanvasTab('preview'));
+        canvasCopyBtn.addEventListener('click', () => {
+            if (canvasEditor.value) copyToClipboard(canvasEditor.value);
+        });
+
+        // 대화 히스토리 저장 배열
+        let chatHistory = [];
+        let isGenerating = false;
+
+        // 사이드바 열기/닫기 (모바일)
+        function toggleSidebar(show) {
+            if (show) {
+                sidebar.classList.remove('-translate-x-full');
+                sidebarOverlay.classList.remove('hidden');
+            } else {
+                sidebar.classList.add('-translate-x-full');
+                sidebarOverlay.classList.add('hidden');
+            }
+        }
+        openSidebarBtn.addEventListener('click', () => toggleSidebar(true));
+        closeSidebarBtn.addEventListener('click', () => toggleSidebar(false));
+        sidebarOverlay.addEventListener('click', () => toggleSidebar(false));
+
+        // 모드 목록 렌더링
+        function renderModeList() {
+            modeList.innerHTML = '';
+            WAI_MODES.forEach(mode => {
+                const isActive = mode.id === currentMode.id;
+                const btn = document.createElement('button');
+                btn.className = `w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-left transition-all ${
+                    isActive 
+                        ? 'bg-indigo-50 text-indigo-700 font-semibold shadow-xs border border-indigo-100' 
+                        : 'text-slate-600 hover:bg-slate-100 border border-transparent'
+                }`;
+                btn.innerHTML = `
+                    <div class="w-8 h-8 rounded-lg bg-gradient-to-br ${mode.gradient} flex items-center justify-center text-white shrink-0 shadow-xs">
+                        <i class="fa-solid ${mode.icon} text-xs"></i>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div class="text-sm truncate">${mode.name}</div>
+                        <div class="text-[11px] font-normal text-slate-400 truncate">${mode.badge}</div>
+                    </div>
+                `;
+                btn.addEventListener('click', () => selectMode(mode));
+                modeList.appendChild(btn);
+            });
+        }
+
+        // 모드 전환 함수
+        function selectMode(mode) {
+            currentMode = mode;
+            renderModeList();
+
+            // 헤더 및 환영 화면 업데이트
+            activeModeIcon.className = `w-10 h-10 rounded-xl bg-gradient-to-br ${mode.gradient} flex items-center justify-center text-white shadow-md`;
+            activeModeIcon.innerHTML = `<i class="fa-solid ${mode.icon} text-lg"></i>`;
+            activeModeName.textContent = mode.name;
+            activeModeBadge.textContent = mode.badge;
+            activeModeDesc.textContent = mode.desc;
+
+            welcomeIcon.className = `w-16 h-16 rounded-2xl bg-gradient-to-br ${mode.gradient} flex items-center justify-center text-white shadow-lg`;
+            welcomeIcon.innerHTML = `<i class="fa-solid ${mode.icon} text-3xl"></i>`;
+            welcomeTitle.textContent = `${mode.name} (${mode.badge})`;
+            welcomeSubtitle.textContent = mode.desc;
+
+            renderSuggestions(mode.suggestions);
+            toggleSidebar(false);
+
+            // Wai Dev 모드 선택 시 자동으로 캔버스 표시
+            if (mode.id === 'coder') {
+                setCanvasVisible(true);
+            }
+            showToast(`${mode.name} 모드로 전환되었습니다.`);
+        }
+
+        // 추천 질문 렌더링
+        function renderSuggestions(suggestions) {
+            suggestionsGrid.innerHTML = '';
+            suggestions.forEach(s => {
+                const btn = document.createElement('button');
+                btn.className = 'suggestion-btn text-left p-4 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 hover:shadow-md transition-all group';
+                btn.innerHTML = `
+                    <div class="${s.color} mb-1"><i class="${s.icon}"></i></div>
+                    <div class="text-sm font-semibold text-slate-800 group-hover:text-indigo-600">${s.title}</div>
+                    <div class="text-xs text-slate-500 mt-0.5">${s.desc}</div>
+                `;
+                btn.addEventListener('click', () => {
+                    userInput.value = `${s.title}: ${s.desc}`;
+                    chatForm.dispatchEvent(new Event('submit'));
+                });
+                suggestionsGrid.appendChild(btn);
+            });
+        }
+
+        // 초기 렌더링
+        renderModeList();
+        renderSuggestions(currentMode.suggestions);
+
+        // 텍스트 영역 자동 높이 조절
+        userInput.addEventListener('input', function() {
+            this.style.height = 'auto';
+            this.style.height = (this.scrollHeight) + 'px';
+        });
+
+        // 엔터키로 전송 (Shift + Enter는 줄바꿈)
+        userInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                chatForm.dispatchEvent(new Event('submit'));
+            }
+        });
+
+        // 새 대화 (초기화) 버튼 클릭 이벤트
+        clearBtn.addEventListener('click', () => {
+            if (chatHistory.length === 0) return;
+            chatHistory = [];
+            const messages = chatContainer.querySelectorAll('.message-row');
+            messages.forEach(msg => msg.remove());
+            welcomeScreen.classList.remove('hidden');
+            showToast('새로운 대화가 시작되었습니다.');
+        });
+
+        // 토스트 알림 함수
+        function showToast(message, isError = false) {
+            const toast = document.createElement('div');
+            toast.className = `px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium text-white transition-all duration-300 transform translate-x-0 ${
+                isError ? 'bg-rose-600' : 'bg-slate-800'
+            }`;
+            toast.textContent = message;
+            document.getElementById('toast-container').appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // 텍스트 복사 함수 (iFrame 호환)
+        function copyToClipboard(text) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            showToast('답변이 클립보드에 복사되었습니다!');
+        }
+
+        // 메시지 UI 추가 함수
+        function appendMessage(role, content, sources = []) {
+            welcomeScreen.classList.add('hidden');
+
+            const row = document.createElement('div');
+            row.className = `message-row flex gap-3 sm:gap-4 ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+
+            if (role === 'model') {
+                // 출처 링크 HTML 생성 (웹 검색 시)
+                let sourcesHtml = '';
+                if (sources && sources.length > 0) {
+                    sourcesHtml = `
+                        <div class="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap gap-1.5">
+                            ${sources.map(src => `
+                                <a href="${encodeURI(src.uri)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11px] bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 px-2 py-1 rounded-md transition-colors">
+                                    <i class="fa-solid fa-link text-[9px]"></i>
+                                    <span class="truncate max-w-[140px]">${String(src.title).replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</span>
+                                </a>
+                            `).join('')}
+                        </div>
+                    `;
+                }
+
+                // Wai (AI) 메시지 레이아웃
+                row.innerHTML = `
+                    <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br ${currentMode.gradient} flex items-center justify-center text-white shrink-0 shadow-sm mt-1">
+                        <i class="fa-solid ${currentMode.icon} text-xs sm:text-sm"></i>
+                    </div>
+                    <div class="group relative bg-white border border-slate-200 rounded-2xl rounded-tl-sm px-4 py-3 sm:px-5 sm:py-3.5 shadow-sm max-w-[85%] sm:max-w-[80%] text-sm sm:text-base text-slate-800 leading-relaxed">
+                        <div class="prose">${DOMPurify.sanitize(marked.parse(content), {USE_PROFILES: {html: true}, FORBID_TAGS: ['style','form','input','img'], FORBID_ATTR: ['style','id','name']})}</div>
+                        ${sourcesHtml}
+                        <button class="copy-btn absolute -bottom-3 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-white border border-slate-200 shadow-xs hover:bg-slate-50 text-slate-500 text-[11px] px-2 py-1 rounded-lg flex items-center gap-1" title="복사하기">
+                            <i class="fa-regular fa-copy"></i> 복사
+                        </button>
+                    </div>
+                `;
+                row.querySelector('.copy-btn').addEventListener('click', () => copyToClipboard(content));
+
+                // AI 답변 내 모든 코드 블록에 '캔버스에서 열기' 버튼 추가
+                const preBlocks = row.querySelectorAll('.prose pre');
+                preBlocks.forEach((pre, idx) => {
+                    const codeEl = pre.querySelector('code');
+                    if (!codeEl) return;
+                    const codeText = codeEl.textContent;
+                    const langMatch = (codeEl.className || '').match(/language-(\w+)/);
+                    const lang = langMatch ? langMatch[1] : 'code';
+
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'relative group/code my-2';
+                    pre.parentNode.insertBefore(wrapper, pre);
+                    wrapper.appendChild(pre);
+
+                    const openBtn = document.createElement('button');
+                    openBtn.type = 'button';
+                    openBtn.className = 'absolute top-2 right-2 bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-medium px-2.5 py-1 rounded-md shadow-sm flex items-center gap-1 transition-all opacity-90 hover:opacity-100';
+                    openBtn.innerHTML = '<i class="fa-solid fa-up-right-from-square text-[10px]"></i> 캔버스';
+                    openBtn.addEventListener('click', () => openInCanvas(codeText, lang));
+                    wrapper.appendChild(openBtn);
+
+                    // Wai Dev 모드일 때 첫 번째 코드 블록은 자동으로 캔버스에 반영
+                    if (currentMode.id === 'coder' && idx === 0) {
+                        openInCanvas(codeText, lang);
+                    }
+                });
+            } else {
+                // 사용자 메시지 레이아웃
+                row.innerHTML = `
+                    <div class="bg-indigo-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 sm:px-5 sm:py-3.5 shadow-sm max-w-[85%] sm:max-w-[80%] text-sm sm:text-base whitespace-pre-wrap leading-relaxed"></div>
+                `;
+                row.querySelector('div').textContent = content;
+            }
+
+            chatContainer.appendChild(row);
+            scrollToBottom();
+            return row;
+        }
+
+        // 로딩 (타이핑) 인디케이터 표시
+        function showTypingIndicator() {
+            welcomeScreen.classList.add('hidden');
+            const row = document.createElement('div');
+            row.id = 'typing-indicator';
+            row.className = 'message-row flex gap-3 sm:gap-4 justify-start';
+            row.innerHTML = `
+                <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br ${currentMode.gradient} flex items-center justify-center text-white shrink-0 shadow-sm mt-1">
+                    <i class="fa-solid ${currentMode.icon} text-xs sm:text-sm"></i>
+                </div>
+                <div class="bg-white border border-slate-200 rounded-2xl rounded-tl-sm px-5 py-4 shadow-sm flex items-center gap-1.5">
+                    <span class="w-2 h-2 bg-indigo-400 rounded-full typing-dot"></span>
+                    <span class="w-2 h-2 bg-purple-400 rounded-full typing-dot"></span>
+                    <span class="w-2 h-2 bg-pink-400 rounded-full typing-dot"></span>
+                </div>
+            `;
+            chatContainer.appendChild(row);
+            scrollToBottom();
+        }
+
+        function removeTypingIndicator() {
+            const indicator = document.getElementById('typing-indicator');
+            if (indicator) indicator.remove();
+        }
+
+        function scrollToBottom() {
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        // 지수 백오프를 적용한 Gemini API 호출
+        async function fetchWaiResponse(retryCount = 0) {
+            const selectedEngine = ENGINE_CONFIGS[modelSelect.value] || ENGINE_CONFIGS.small;
+            const temperature = parseFloat(tempSlider.value) || 0.8;
+            const toneHint = TONE_PROMPTS[toneSelect.value] || TONE_PROMPTS.default;
+            const langHint = LANG_PROMPTS[langSelect.value] || LANG_PROMPTS.ko;
+
+            const payload = {
+                contents: chatHistory,
+                systemInstruction: {
+                    parts: [{ text: `${currentMode.systemPrompt}\n\n[응답 지침] ${selectedEngine.hint} ${toneHint} ${langHint}` }]
+                },
+                generationConfig: {
+                    temperature: temperature,
+                    maxOutputTokens: selectedEngine.maxOutputTokens
+                }
+            };
+
+            // 실시간 웹 검색 토글이 켜져 있으면 Google Search 그라운딩 추가
+            if (searchToggle.checked) {
+                payload.tools = [{ "google_search": {} }];
+            }
+
+            try {
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    if (response.status === 429 && retryCount < 3) {
+                        const delay = Math.pow(2, retryCount) * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        return fetchWaiResponse(retryCount + 1);
+                    }
+                    throw new Error(`API 오류: ${response.status}`);
+                }
+
+                const result = await response.json();
+                const candidate = result.candidates?.[0];
+                const text = candidate?.content?.parts?.[0]?.text;
+                if (!text) {
+                    throw new Error('응답을 생성하지 못했습니다.');
+                }
+
+                // 웹 검색 출처 추출
+                let sources = [];
+                const groundingMetadata = candidate.groundingMetadata;
+                if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                    sources = groundingMetadata.groundingAttributions
+                        .map(attr => ({ uri: attr.web?.uri, title: attr.web?.title }))
+                        .filter(src => /^https?:\/\//i.test(src.uri) && src.title);
+                }
+
+                return { text, sources };
+            } catch (error) {
+                throw error;
+            }
+        }
+
+        // 폼 제출 이벤트 핸들러
+        chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const message = userInput.value.trim();
+            if (!apiKey) { pendingSend = true; keyDialog.showModal(); return; }
+
+            isGenerating = true;
+            sendBtn.disabled = true;
+            userInput.value = '';
+            userInput.style.height = 'auto';
+
+            appendMessage('user', message);
+            chatHistory.push({ role: 'user', parts: [{ text: message }] });
+
+            showTypingIndicator();
+
+            try {
+                const { text, sources } = await fetchWaiResponse();
+                removeTypingIndicator();
+                appendMessage('model', text, sources);
+                chatHistory.push({ role: 'model', parts: [{ text: text }] });
+            } catch (err) {
+                removeTypingIndicator();
+                userInput.value ||= message;
+                showToast(err.message + ' · API 키와 사용 한도를 확인해 주세요.', true);
+                chatHistory.pop();
+            } finally {
+                isGenerating = false;
+                sendBtn.disabled = false;
+                userInput.focus();
+            }
+        });
+    </script>
+</body>
+</html>
