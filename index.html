@@ -316,7 +316,7 @@
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
     <script>
         let apiKey = '';
-        const apiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent';
+        const apiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:streamGenerateContent?alt=sse';
         const keyDialog = document.getElementById('key-dialog');
         const keyInput = document.getElementById('key-input');
         const keyButton = document.getElementById('key-button');
@@ -352,9 +352,9 @@
             const sendAfter = pendingSend;
             apiKey = value;
             keyInput.value = '';
-            keyButton.textContent = '키 적용됨';
+            keyButton.textContent = '키 입력됨';
             keyDialog.close();
-            showToast('현재 탭에 키를 적용했습니다. 새로고침하면 해제됩니다.');
+            showToast('키를 입력했습니다. 첫 답변이 오면 연결 상태를 표시합니다.');
             if (sendAfter) chatForm.dispatchEvent(new Event('submit'));
         }
         document.getElementById('apply-key').onclick = applyKey;
@@ -688,7 +688,7 @@
 
         // 엔터키로 전송 (Shift + Enter는 줄바꿈)
         userInput.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter' && !e.shiftKey) {
+            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
                 e.preventDefault();
                 chatForm.dispatchEvent(new Event('submit'));
             }
@@ -696,7 +696,7 @@
 
         // 새 대화 (초기화) 버튼 클릭 이벤트
         clearBtn.addEventListener('click', () => {
-            if (chatHistory.length === 0) return;
+            if (isGenerating) return;
             chatHistory = [];
             const messages = chatContainer.querySelectorAll('.message-row');
             messages.forEach(msg => msg.remove());
@@ -758,13 +758,21 @@
                         <i class="fa-solid ${currentMode.icon} text-xs sm:text-sm"></i>
                     </div>
                     <div class="group relative bg-white border border-slate-200 rounded-2xl rounded-tl-sm px-4 py-3 sm:px-5 sm:py-3.5 shadow-sm max-w-[85%] sm:max-w-[80%] text-sm sm:text-base text-slate-800 leading-relaxed">
-                        <div class="prose">${DOMPurify.sanitize(marked.parse(content), {USE_PROFILES: {html: true}, FORBID_TAGS: ['style','form','input','img'], FORBID_ATTR: ['style','id','name']})}</div>
+                        <div class="prose"></div>
                         ${sourcesHtml}
                         <button class="copy-btn absolute -bottom-3 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-white border border-slate-200 shadow-xs hover:bg-slate-50 text-slate-500 text-[11px] px-2 py-1 rounded-lg flex items-center gap-1" title="복사하기">
                             <i class="fa-regular fa-copy"></i> 복사
                         </button>
                     </div>
                 `;
+                const prose = row.querySelector('.prose');
+                try {
+                    prose.innerHTML = DOMPurify.sanitize(marked.parse(content), {USE_PROFILES: {html: true}, FORBID_TAGS: ['style','form','input','img'], FORBID_ATTR: ['style','id','name']});
+                    if (!prose.textContent.trim()) throw new Error();
+                } catch {
+                    prose.classList.add('whitespace-pre-wrap');
+                    prose.textContent = content;
+                }
                 row.querySelector('.copy-btn').addEventListener('click', () => copyToClipboard(content));
 
                 // AI 답변 내 모든 코드 블록에 '캔버스에서 열기' 버튼 추가
@@ -817,6 +825,7 @@
                     <i class="fa-solid ${currentMode.icon} text-xs sm:text-sm"></i>
                 </div>
                 <div class="bg-white border border-slate-200 rounded-2xl rounded-tl-sm px-5 py-4 shadow-sm flex items-center gap-1.5">
+                    <span class="text-xs text-slate-600">Gemini 응답 대기 중</span>
                     <span class="w-2 h-2 bg-indigo-400 rounded-full typing-dot"></span>
                     <span class="w-2 h-2 bg-purple-400 rounded-full typing-dot"></span>
                     <span class="w-2 h-2 bg-pink-400 rounded-full typing-dot"></span>
@@ -826,17 +835,11 @@
             scrollToBottom();
         }
 
-        function removeTypingIndicator() {
-            const indicator = document.getElementById('typing-indicator');
-            if (indicator) indicator.remove();
-        }
-
         function scrollToBottom() {
             chatContainer.scrollTop = chatContainer.scrollHeight;
         }
 
-        // 지수 백오프를 적용한 Gemini API 호출
-        async function fetchWaiResponse(retryCount = 0) {
+        async function fetchWaiResponse(onText, signal) {
             const selectedEngine = ENGINE_CONFIGS[modelSelect.value] || ENGINE_CONFIGS.small;
             const temperature = parseFloat(tempSlider.value) || 0.8;
             const toneHint = TONE_PROMPTS[toneSelect.value] || TONE_PROMPTS.default;
@@ -849,7 +852,7 @@
                 },
                 generationConfig: {
                     temperature: temperature,
-                    maxOutputTokens: selectedEngine.maxOutputTokens
+                    maxOutputTokens: Math.max(4096, selectedEngine.maxOutputTokens)
                 }
             };
 
@@ -858,87 +861,148 @@
                 payload.tools = [{ "google_search": {} }];
             }
 
-            try {
-                const requestKey = apiKey;
-                const response = await fetch(apiUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': requestKey },
-                    body: JSON.stringify(payload)
-                });
-
-                if (!response.ok) {
-                    if (response.status === 429 && retryCount < 3) {
-                        const delay = Math.pow(2, retryCount) * 1000;
-                        await new Promise(resolve => setTimeout(resolve, delay));
-                        if (apiKey !== requestKey) throw new Error('키가 변경되어 재시도를 중단했습니다.');
-                        return fetchWaiResponse(retryCount + 1);
-                    }
-                    const details = await response.json().catch(() => null);
-                    if (details?.error?.details?.some(item => item.reason === 'API_KEY_INVALID')) {
-                        if (apiKey === requestKey) {
-                            apiKey = '';
-                            keyButton.textContent = 'API 키';
-                        }
-                        throw new Error('Google에서 키를 거부했습니다. Gemini API 키를 다시 입력하세요.');
-                    }
-                    throw new Error(`API 오류 ${response.status} · ${({
-                        400: '요청 내용과 키를 확인하세요.',
-                        403: 'Gemini API 접근 권한과 사이트 제한을 확인하세요.',
-                        429: '사용 한도에 도달했습니다. 잠시 후 다시 시도하세요.'
-                    })[response.status] || '잠시 후 다시 시도하세요.'}`);
-                }
-
-                const result = await response.json();
-                const candidate = result.candidates?.[0];
-                const text = candidate?.content?.parts?.[0]?.text;
-                if (!text) {
-                    throw new Error('응답을 생성하지 못했습니다.');
-                }
-
-                // 웹 검색 출처 추출
-                let sources = [];
-                const groundingMetadata = candidate.groundingMetadata;
-                if (groundingMetadata && groundingMetadata.groundingAttributions) {
-                    sources = groundingMetadata.groundingAttributions
-                        .map(attr => ({ uri: attr.web?.uri, title: attr.web?.title }))
-                        .filter(src => /^https?:\/\//i.test(src.uri) && src.title);
-                }
-
-                return { text, sources };
-            } catch (error) {
-                throw error;
+            const response = await fetch(apiUrl, {
+                method: 'POST', signal,
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                body: JSON.stringify(payload)
+            });
+            if (!response.ok) {
+                const details = await response.json().catch(() => null);
+                throw geminiError(response.status, details?.error || details?.[0]?.error);
             }
+            return readGemini(response, onText);
         }
 
-        // 폼 제출 이벤트 핸들러
+        function geminiError(status, error) {
+            if (error?.details?.some(item => item.reason === 'API_KEY_INVALID') || status === 401) {
+                apiKey = '';
+                keyButton.textContent = 'API 키';
+                return new Error('Google에서 키를 거부했습니다. Gemini API 키를 다시 입력하세요.');
+            }
+            const reason = {
+                400: '요청 내용과 키를 확인하세요.',
+                403: 'Gemini API 접근 권한과 사이트 제한을 확인하세요.',
+                404: '현재 모델을 사용할 수 없습니다.',
+                429: '요청 횟수 또는 사용량 한도에 도달했습니다. 잠시 후 다시 시도하세요.',
+                503: 'Gemini 서버가 혼잡합니다. 잠시 후 다시 시도하세요.'
+            }[status] || '잠시 후 다시 시도하세요.';
+            return new Error('Gemini 오류 ' + status + ' · ' + reason);
+        }
+
+        async function readGemini(response, onText) {
+            let text = '', model = '', finish = '';
+            const links = new Map();
+            function consume(event) {
+                const data = event.split(/\r?\n/).filter(line => line.startsWith('data:'))
+                    .map(line => line.slice(5).trimStart()).join('\n');
+                if (!data || data === '[DONE]') return;
+                const result = JSON.parse(data);
+                if (result.error) throw geminiError(result.error.code, result.error);
+                if (result.promptFeedback?.blockReason) throw new Error('Gemini가 요청을 차단했습니다. 질문을 바꿔 주세요.');
+                model = result.modelVersion || model;
+                const candidate = result.candidates?.[0];
+                if (!candidate) return;
+                finish = candidate.finishReason || finish;
+                const delta = (candidate.content?.parts || [])
+                    .filter(part => !part.thought && typeof part.text === 'string')
+                    .map(part => part.text).join('');
+                if (delta) {
+                    text += delta;
+                    onText(text);
+                }
+                const meta = candidate.groundingMetadata;
+                for (const {web} of meta?.groundingChunks || meta?.groundingAttributions || []) {
+                    if (/^https?:\/\//i.test(web?.uri) && web.title) links.set(web.uri, web);
+                }
+            }
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            try {
+                while (true) {
+                    const {value, done} = await reader.read();
+                    buffer += decoder.decode(value, {stream: !done});
+                    const events = buffer.split(/\r?\n\r?\n/);
+                    buffer = events.pop();
+                    for (const event of events) consume(event);
+                    if (done) {
+                        consume(buffer);
+                        break;
+                    }
+                }
+            } finally {
+                reader.releaseLock();
+            }
+            if (!finish) throw new Error('응답이 끝나기 전에 연결이 끊겼습니다. 다시 전송해 주세요.');
+            if (finish !== 'STOP' && finish !== 'MAX_TOKENS') throw new Error('Gemini가 답변을 중단했습니다 (' + finish + ').');
+            if (!text.trim()) throw new Error(finish === 'MAX_TOKENS' ? '답변 길이 한도에 도달했습니다. 질문을 나눠 주세요.' : 'Gemini에서 답변 본문을 받지 못했습니다.');
+            return {text, model, truncated: finish === 'MAX_TOKENS', sources: [...links.values()]};
+        }
+
         chatForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             const message = userInput.value.trim();
+            if (!message || isGenerating) return;
             if (!apiKey) { openKeyDialog(true); return; }
 
             isGenerating = true;
-            sendBtn.disabled = true;
+            sendBtn.disabled = clearBtn.disabled = keyButton.disabled = true;
             userInput.value = '';
             userInput.style.height = 'auto';
-
             appendMessage('user', message);
             chatHistory.push({ role: 'user', parts: [{ text: message }] });
-
             showTypingIndicator();
 
+            const controller = new AbortController();
+            let timer;
+            function resetTimeout() {
+                clearTimeout(timer);
+                timer = setTimeout(() => controller.abort(), 45000);
+            }
+            function note(row, message, warning = false) {
+                const label = document.createElement('p');
+                label.className = 'message-row text-xs break-words ' + (warning ? 'text-rose-600' : 'text-slate-500');
+                label.setAttribute('role', 'status');
+                label.textContent = message;
+                row.after(label);
+                scrollToBottom();
+            }
+            resetTimeout();
+            const preview = document.getElementById('typing-indicator');
             try {
-                const { text, sources } = await fetchWaiResponse();
-                removeTypingIndicator();
-                appendMessage('model', text, sources);
-                chatHistory.push({ role: 'model', parts: [{ text: text }] });
+                const result = await fetchWaiResponse(text => {
+                    resetTimeout();
+                    preview.className = 'message-row whitespace-pre-wrap break-words text-sm p-4 rounded-xl bg-white text-slate-800';
+                    preview.textContent = text;
+                    scrollToBottom();
+                }, controller.signal);
+                preview.remove();
+                const row = appendMessage('model', result.text, result.sources);
+                chatHistory.push({ role: 'model', parts: [{ text: result.text }] });
+                keyButton.textContent = '연결됨';
+                note(row, (result.model || 'Gemini') + (result.truncated ? ' · 길이 한도에 도달했습니다. “이어서 답해 줘”라고 입력하세요.' : ' · 응답 완료'), result.truncated);
             } catch (err) {
-                removeTypingIndicator();
+                const reason = controller.signal.aborted ? '45초간 응답이 없어 중단했습니다. 다시 전송해 주세요.'
+                    : err instanceof TypeError ? 'Gemini에 연결할 수 없습니다. 네트워크를 확인하세요.'
+                    : err instanceof SyntaxError ? 'Gemini 응답 형식을 읽을 수 없습니다.' : err.message;
+                if (preview.childElementCount === 0 && (controller.signal.aborted || err instanceof TypeError || reason.includes('연결이 끊겼습니다'))) {
+                    note(preview, reason, true);
+                } else {
+                    preview.textContent = reason;
+                    preview.className = 'message-row text-sm text-rose-600 break-words';
+                }
+                preview.setAttribute('role', 'alert');
+                preview.removeAttribute('id');
+                if (apiKey) keyButton.textContent = '키 입력됨';
                 userInput.value ||= message;
-                showToast(err.message, true);
                 chatHistory.pop();
+                scrollToBottom();
             } finally {
+                clearTimeout(timer);
+                controller.abort();
                 isGenerating = false;
-                sendBtn.disabled = false;
+                sendBtn.disabled = clearBtn.disabled = keyButton.disabled = false;
                 userInput.focus();
             }
         });
