@@ -299,17 +299,18 @@
     </aside>
 
     <!-- 커스텀 메시지 알림 박스 (alert 대체) -->
-    <div id="toast-container" class="fixed top-20 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+    <div id="toast-container" role="status" class="fixed top-20 right-4 max-w-[90vw] z-50 flex flex-col gap-2 pointer-events-none"></div>
 
     <dialog id="key-dialog" class="m-auto w-[92%] max-w-sm rounded-2xl p-6 shadow-xl backdrop:bg-slate-900/40" aria-labelledby="key-title">
         <h2 id="key-title" class="font-bold text-lg">Gemini API 키 설정</h2>
         <p class="my-3 text-sm text-slate-600">본인의 키를 입력하세요. 키는 새로고침하면 사라집니다. 대화는 Google에 전송되며 사용량에 따라 요금이 발생할 수 있습니다.</p>
         <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-sm text-indigo-600 underline">Google AI Studio에서 키 발급</a>
         <input type="password" id="key-input" autocomplete="off" autofocus placeholder="Gemini API 키" aria-label="Gemini API 키" class="my-4 border rounded-xl w-full p-3 text-slate-900 bg-white">
+        <p id="key-status" role="status" class="mb-4 text-sm text-slate-600"></p>
         <div class="flex gap-3 items-center text-sm">
             <button id="forget-key" class="mr-auto text-red-600">키 지우기</button>
             <button onclick="this.closest('dialog').close()">취소</button>
-            <button id="apply-key" class="px-4 py-2 rounded-lg bg-indigo-600 text-white">적용</button>
+            <button type="button" id="apply-key" class="px-4 py-2 rounded-lg bg-indigo-600 text-white">적용</button>
         </div>
     </dialog>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
@@ -320,7 +321,16 @@
         const keyInput = document.getElementById('key-input');
         const keyButton = document.getElementById('key-button');
         let pendingSend = false;
-        keyButton.onclick = () => keyDialog.showModal();
+        const keyStatus = document.getElementById('key-status');
+        function openKeyDialog(sendAfter = false) {
+            pendingSend = sendAfter;
+            keyStatus.textContent = apiKey
+                ? '현재 탭에 키가 적용되어 있습니다. 변경할 때만 새 키를 입력하세요.'
+                : sendAfter ? '적용하면 작성한 메시지를 전송합니다.' : '키 유효성은 첫 메시지를 보낼 때 확인합니다.';
+            keyInput.removeAttribute('aria-invalid');
+            keyDialog.showModal();
+        }
+        keyButton.onclick = () => openKeyDialog();
         keyDialog.onclose = () => {
             keyInput.value = '';
             pendingSend = false;
@@ -329,15 +339,31 @@
             apiKey = '';
             keyButton.textContent = 'API 키';
             keyDialog.close();
+            showToast('현재 탭에서 키를 지웠습니다.');
         };
-        document.getElementById('apply-key').onclick = () => {
-            if (!keyInput.value.trim()) return keyInput.focus();
-            apiKey = keyInput.value.trim();
+        function applyKey() {
+            const value = keyInput.value.trim();
+            if (!value || /[^!-~]/.test(value)) {
+                keyStatus.textContent = value ? '공백 없이 API 키만 붙여넣어 주세요.' : 'Gemini API 키를 입력한 뒤 적용을 눌러 주세요.';
+                keyInput.setAttribute('aria-invalid', 'true');
+                keyInput.focus();
+                return;
+            }
+            const sendAfter = pendingSend;
+            apiKey = value;
             keyInput.value = '';
-            keyButton.textContent = '키 설정';
+            keyButton.textContent = '키 적용됨';
             keyDialog.close();
-            if (pendingSend) chatForm.requestSubmit();
-        };
+            showToast('현재 탭에 키를 적용했습니다. 새로고침하면 해제됩니다.');
+            if (sendAfter) chatForm.dispatchEvent(new Event('submit'));
+        }
+        document.getElementById('apply-key').onclick = applyKey;
+        keyInput.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && !event.isComposing) {
+                event.preventDefault();
+                applyKey();
+            }
+        });
 
 
 
@@ -833,9 +859,10 @@
             }
 
             try {
+                const requestKey = apiKey;
                 const response = await fetch(apiUrl, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': requestKey },
                     body: JSON.stringify(payload)
                 });
 
@@ -843,9 +870,22 @@
                     if (response.status === 429 && retryCount < 3) {
                         const delay = Math.pow(2, retryCount) * 1000;
                         await new Promise(resolve => setTimeout(resolve, delay));
+                        if (apiKey !== requestKey) throw new Error('키가 변경되어 재시도를 중단했습니다.');
                         return fetchWaiResponse(retryCount + 1);
                     }
-                    throw new Error(`API 오류: ${response.status}`);
+                    const details = await response.json().catch(() => null);
+                    if (details?.error?.details?.some(item => item.reason === 'API_KEY_INVALID')) {
+                        if (apiKey === requestKey) {
+                            apiKey = '';
+                            keyButton.textContent = 'API 키';
+                        }
+                        throw new Error('Google에서 키를 거부했습니다. Gemini API 키를 다시 입력하세요.');
+                    }
+                    throw new Error(`API 오류 ${response.status} · ${({
+                        400: '요청 내용과 키를 확인하세요.',
+                        403: 'Gemini API 접근 권한과 사이트 제한을 확인하세요.',
+                        429: '사용 한도에 도달했습니다. 잠시 후 다시 시도하세요.'
+                    })[response.status] || '잠시 후 다시 시도하세요.'}`);
                 }
 
                 const result = await response.json();
@@ -874,7 +914,7 @@
         chatForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             const message = userInput.value.trim();
-            if (!apiKey) { pendingSend = true; keyDialog.showModal(); return; }
+            if (!apiKey) { openKeyDialog(true); return; }
 
             isGenerating = true;
             sendBtn.disabled = true;
@@ -894,7 +934,7 @@
             } catch (err) {
                 removeTypingIndicator();
                 userInput.value ||= message;
-                showToast(err.message + ' · API 키와 사용 한도를 확인해 주세요.', true);
+                showToast(err.message, true);
                 chatHistory.pop();
             } finally {
                 isGenerating = false;
